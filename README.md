@@ -4,7 +4,7 @@
 
 The post's first latency chart used a classic histogram with buckets at 1, 5, 10 and 30 seconds. It says a percentile that falls between two edges "is estimated as if delays were spread evenly across that range", and since "most delays sit near the bottom of their range, those estimates come out high": that chart read p99 near 27 to 30 s and p90 about 7.4 s, while a native histogram later put the median at about 3.4 s, p90 at about 5.5 s and p99 at about 12 s. The post gives no measure of how big that bias is or when it holds. This project puts a number on it: it fits delay distributions to the post's native numbers, buckets them the way a Prometheus classic histogram does, and compares the interpolated p50, p90 and p99 to the true ones. The question of when the error flips sign is ours, not the post's.
 
-Status: Monday. Hypothesis and plan only. No code yet, on purpose.
+Status: Tuesday. `hq.py` builds, buckets and interpolates. No headline table yet, that is Wednesday's.
 
 ## Hypothesis
 
@@ -44,6 +44,24 @@ These are ours, not the post's, and each one gets recorded when it is made.
 - **Shapes.** Lognormal and gamma, which have two parameters each and cannot hit three quantiles exactly, so they get a least squares fit on log quantiles and the fit error is reported next to the result. Plus a three parameter shape (a lognormal body with a heavier tail component) that can hit all three. Plus the off fit shapes for point 4.
 - **True quantile.** The exact quantile of the fitted distribution, and for sampled runs the nearest rank sample quantile. Which one the headline uses is decided Tuesday, before results.
 - **Window size.** How many events one scrape window holds changes the sampling noise, not the bias. Sweep it, and say so if the answer moves with it.
+
+## Choices made Tuesday
+
+Made before any sweep, so the sweep cannot pick them.
+
+- **Headline uses the exact path.** Bucket fractions come from the CDF and the true quantile is the distribution's own, so the headline error is the bias of interpolation with no sampling noise. The sampled path (a seeded window, compared to that window's nearest rank quantile) is the check on window noise, reported beside it, not instead of it.
+- **Three parameter shape is a shifted lognormal**, not the body plus tail mix planned Monday, because it hits all three native quantiles exactly in closed form plus one bisection. Its fit puts the minimum delay near 2.8 s, which is a strong assumption, so it stays one arm of three. The body plus tail mix can join Thursday as an extra arm if there is time.
+- **Lognormal and gamma** are fitted by least squares on log quantiles and miss the native numbers by up to about 0.9 s (lognormal) and 1.4 s (gamma) at p90 and p99. That fit error gets reported next to every result.
+- **Interpolator** follows Prometheus `histogram_quantile` for classic buckets: lower bound 0 for the first bucket, linear inside a bucket, and the last finite edge (30) when the rank lands in +Inf.
+- **Off fit shapes** for point 4: `top_of_5_10` (a cluster just under 10 s) and `cluster_near_30` (3% of delays clustered near 27 s).
+
+## Seen in Tuesday's smoke run, not results
+
+Printed by `python3 hq.py` to check the code runs end to end. Wednesday adds tests and Friday tries to break it, so none of this is a finding yet.
+
+- On the exact path, p99 reads high on all three fitted shapes and p50 reads high by about 0.3 s on lognormal and gamma, which is the opposite of what hypothesis point 3 predicted. Kept as written above, and flagged for Wednesday to check it is not an interpolator bug.
+- Each off fit shape reads low at one quantile, as point 4 expects (p90 in `top_of_5_10`, p99 in `cluster_near_30`).
+- One sampled window of 5000 from the lognormal fit gave a p99 error of about 5.0 s against 6.8 s on the exact path. That gap is bigger than expected for that window size. Flagged for Friday: it could be the nearest rank quantile, tail noise, or a bug.
 
 ## Friday risks, planned now
 
