@@ -350,11 +350,46 @@ def off_fit_shapes():
     ]
 
 
+# ---------- the number ----------
+
+FIELDS = ("shape", "fitted", "path", "seed", "n", "quantile", "true", "interp", "err", "fit_err")
+
+
+def rows(shapes=None, seeds=(), n=5000, quantiles=QUANTILES):
+    """One row per shape, path and quantile. err is interpolated minus true, in seconds;
+    fit_err is how far the shape's own quantile sits from the post's native number,
+    blank for shapes not fitted to it. The exact path comes first and is the headline."""
+    if shapes is None:
+        shapes = [(d, True) for d in fitted_shapes()] + [(d, False) for d in off_fit_shapes()]
+    out = []
+    for d, fitted in shapes:
+        fe = fit_error(d) if fitted else {}
+        runs = [("exact", "", "", exact_errors(d, quantiles))]
+        runs += [("sampled", s, n, sampled_errors(d, s, n, quantiles)) for s in seeds]
+        for path, seed, size, res in runs:
+            for q in quantiles:
+                r = res[q]
+                out.append({
+                    "shape": d.name, "fitted": int(fitted), "path": path, "seed": seed, "n": size,
+                    "quantile": q, "true": round(r["true"], 4), "interp": round(r["interp"], 4),
+                    "err": round(r["err"], 4), "fit_err": round(fe[q], 4) + 0.0 if q in fe else "",
+                })
+    return out
+
+
+def main(argv=None):
+    import argparse
+    import csv
+    import sys
+
+    ap = argparse.ArgumentParser(description="Interpolated minus true quantile for a 1/5/10/30 s classic histogram.")
+    ap.add_argument("--seeds", type=int, default=0, help="sampled windows per shape, seeds 0..N-1 (default 0: exact only)")
+    ap.add_argument("--n", type=int, default=5000, help="delays per sampled window")
+    args = ap.parse_args(argv)
+    w = csv.DictWriter(sys.stdout, fieldnames=FIELDS, lineterminator="\n")
+    w.writeheader()
+    w.writerows(rows(seeds=range(args.seeds), n=args.n))
+
+
 if __name__ == "__main__":
-    # Smoke run only: prints fits and the exact errors. The sweep and the headline table are later days.
-    for d in fitted_shapes() + off_fit_shapes():
-        print(d.name, d.params())
-        if not isinstance(d, Mixture):
-            print("  fit error vs native (s):", {p: round(e, 3) for p, e in fit_error(d).items()})
-        for q, r in exact_errors(d).items():
-            print(f"  p{int(q * 100)}: true {r['true']:.3f}  interp {r['interp']:.3f}  err {r['err']:+.3f}")
+    main()
