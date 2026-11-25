@@ -4,7 +4,7 @@
 
 The post's first latency chart used a classic histogram with buckets at 1, 5, 10 and 30 seconds. It says a percentile that falls between two edges "is estimated as if delays were spread evenly across that range", and since "most delays sit near the bottom of their range, those estimates come out high": that chart read p99 near 27 to 30 s and p90 about 7.4 s, while a native histogram later put the median at about 3.4 s, p90 at about 5.5 s and p99 at about 12 s. The post gives no measure of how big that bias is or when it holds. This project puts a number on it: it fits delay distributions to the post's native numbers, buckets them the way a Prometheus classic histogram does, and compares the interpolated p50, p90 and p99 to the true ones. The question of when the error flips sign is ours, not the post's.
 
-Status: Tuesday. `hq.py` builds, buckets and interpolates. No headline table yet, that is Wednesday's.
+Status: Wednesday. `python3 hq.py` emits the exact path table as CSV and `test_hq.py` has 28 tests on the harness. Not swept yet (Thursday) and not attacked yet (Friday), so nothing below is a finding.
 
 ## Hypothesis
 
@@ -33,7 +33,7 @@ A hand bound for the second check, so Friday has something to compare the sweep 
 
 - **Tue.** `hq.py`, zero dependencies. A seeded sampler for each shape, a bucketer with cumulative `le` counts at 1, 5, 10, 30 and +Inf, and an interpolator that follows Prometheus `histogram_quantile` (lower bound 0 for the first bucket, linear inside a bucket, and the last finite upper bound, 30, when the rank lands in +Inf). Also the exact quantile from the CDF, so the sampled result has a reference that does not depend on seeds.
 - **Wed.** Emit one number per row: interpolated minus true, for p50, p90 and p99. Tests on the harness itself: the interpolator against hand worked cases, the +Inf rule, a uniform distribution inside a bucket (interpolation must be exact there, so error near 0), and a check that the sampler is not recycling values.
-- **Thu.** Sweep shapes and seeds, raw output under `results/`.
+- **Thu.** Sweep shapes and seeds, raw output under `results/`. `python3 hq.py --seeds N --n SIZE` emits the sampled rows; sweep window size too, since the sampled p99 spread is wide at 5000.
 - **Fri.** Try to kill it (see below).
 - **Sat.** Rewrite this README around whatever survived.
 
@@ -55,13 +55,38 @@ Made before any sweep, so the sweep cannot pick them.
 - **Interpolator** follows Prometheus `histogram_quantile` for classic buckets: lower bound 0 for the first bucket, linear inside a bucket, and the last finite edge (30) when the rank lands in +Inf.
 - **Off fit shapes** for point 4: `top_of_5_10` (a cluster just under 10 s) and `cluster_near_30` (3% of delays clustered near 27 s).
 
-## Seen in Tuesday's smoke run, not results
+## Wednesday's output, before the sweep
 
-Printed by `python3 hq.py` to check the code runs end to end. Wednesday adds tests and Friday tries to break it, so none of this is a finding yet.
+`python3 hq.py`, exact path, seconds. `err` is interpolated minus true; `fit err` is the shape's own quantile minus the post's native number.
 
-- On the exact path, p99 reads high on all three fitted shapes and p50 reads high by about 0.3 s on lognormal and gamma, which is the opposite of what hypothesis point 3 predicted. Kept as written above, and flagged for Wednesday to check it is not an interpolator bug.
-- Each off fit shape reads low at one quantile, as point 4 expects (p90 in `top_of_5_10`, p99 in `cluster_near_30`).
-- One sampled window of 5000 from the lognormal fit gave a p99 error of about 5.0 s against 6.8 s on the exact path. That gap is bigger than expected for that window size. Flagged for Friday: it could be the nearest rank quantile, tail noise, or a bug.
+| shape | q | true | interpolated | err | fit err |
+|---|---|---|---|---|---|
+| lognormal | p50 | 3.19 | 3.47 | +0.28 | -0.21 |
+| lognormal | p90 | 6.34 | 7.73 | +1.40 | +0.84 |
+| lognormal | p99 | 11.10 | 17.88 | +6.79 | -0.90 |
+| gamma | p50 | 3.19 | 3.46 | +0.26 | -0.21 |
+| gamma | p90 | 6.60 | 7.98 | +1.38 | +1.10 |
+| gamma | p99 | 10.64 | 16.35 | +5.71 | -1.36 |
+| shifted lognormal | p50 | 3.40 | 3.31 | -0.09 | 0 |
+| shifted lognormal | p90 | 5.50 | 6.46 | +0.96 | 0 |
+| shifted lognormal | p99 | 12.00 | 18.60 | +6.60 | 0 |
+| top_of_5_10 (off fit) | p90 | 9.62 | 9.05 | -0.57 | |
+| top_of_5_10 (off fit) | p99 | 10.26 | 23.18 | +12.92 | |
+| cluster_near_30 (off fit) | p99 | 27.47 | 24.76 | -2.71 | |
+
+Against the hypothesis as written Monday:
+
+1. p99 reads high on all three fitted shapes, by 5.7 to 6.8 s, so 16.3 to 18.6 s. Inside the 15 to 22 s predicted and well short of 27, so on this table bucketing alone does not explain the post's coarse p99.
+2. p90 reads high by 0.96 to 1.40 s, under the 2 s predicted.
+3. **Wrong on sign.** p50 reads high on lognormal (+0.28) and gamma (+0.26) and low only on the shifted lognormal (-0.09). It stays well under the p90 error, so the refutation line for point 3 is not crossed, but the prediction that it reads low for lognormal and gamma failed. Kept as written above.
+4. Each off fit shape reads low at one quantile: p90 in `top_of_5_10`, p99 in `cluster_near_30`.
+
+Tuesday's two flags, checked:
+
+- **p50 reading high is not an interpolator bug.** By hand from the lognormal fit, F(1) = 0.0152 and F(5) = 0.799, so the 1 to 5 bucket gives 1 + 4 x (0.5 - 0.0152) / (0.799 - 0.0152) = 3.474, which is what `hq.py` prints. The interpolator also reads exact on uniform spread, inside one bucket and across all of them (tests).
+- **The 5.0 s sampled p99 error was window noise.** Five seeded windows of 5000 from the lognormal fit gave sampled p99 errors of 7.86, 5.08, 5.03, 4.18 and 8.45 s against 6.79 s on the exact path. Only about 50 delays per window sit above p99, and the 10 to 30 bucket's count moves the interpolated value a lot. Thursday sweeps window size to put a number on that spread.
+
+Tests: `python3 -m unittest -v`, 28 pass. A mutation check planted 10 bugs in a copy of `hq.py`; the tests caught 9 at first and missed a `<` vs `<=` slip in the bucket search, which only shows when a rank lands exactly on an edge before an empty bucket. A test for that case was added and catches it. The tenth mutant moves the switch point between the two gamma CDF methods, both correct, so no test can or should catch it.
 
 ## Friday risks, planned now
 
