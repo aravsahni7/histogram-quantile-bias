@@ -4,7 +4,7 @@
 
 The post's first latency chart used a classic histogram with buckets at 1, 5, 10 and 30 seconds. It says a percentile that falls between two edges "is estimated as if delays were spread evenly across that range", and since "most delays sit near the bottom of their range, those estimates come out high": that chart read p99 near 27 to 30 s and p90 about 7.4 s, while a native histogram later put the median at about 3.4 s, p90 at about 5.5 s and p99 at about 12 s. The post gives no measure of how big that bias is or when it holds. This project puts a number on it: it fits delay distributions to the post's native numbers, buckets them the way a Prometheus classic histogram does, and compares the interpolated p50, p90 and p99 to the true ones. The question of when the error flips sign is ours, not the post's.
 
-Status: Wednesday. `python3 hq.py` emits the exact path table as CSV and `test_hq.py` has 28 tests on the harness. Not swept yet (Thursday) and not attacked yet (Friday), so nothing below is a finding.
+Status: Thursday. Swept and raw output committed under `results/`. Not attacked yet (Friday), so nothing below is a finding.
 
 ## Hypothesis
 
@@ -87,6 +87,46 @@ Tuesday's two flags, checked:
 - **The 5.0 s sampled p99 error was window noise.** Five seeded windows of 5000 from the lognormal fit gave sampled p99 errors of 7.86, 5.08, 5.03, 4.18 and 8.45 s against 6.79 s on the exact path. Only about 50 delays per window sit above p99, and the 10 to 30 bucket's count moves the interpolated value a lot. Thursday sweeps window size to put a number on that spread.
 
 Tests: `python3 -m unittest -v`, 28 pass. A mutation check planted 10 bugs in a copy of `hq.py`; the tests caught 9 at first and missed a `<` vs `<=` slip in the bucket search, which only shows when a rank lands exactly on an edge before an empty bucket. A test for that case was added and catches it. The tenth mutant moves the switch point between the two gamma CDF methods, both correct, so no test can or should catch it.
+
+## Thursday's sweep, before Friday
+
+`python3 sweep.py` (about 3.5 minutes) writes four files to `results/`:
+
+- `exact.csv`, the headline table above, identical to `python3 hq.py`
+- `sampled.csv`, 15000 rows: 5 shapes, 200 seeds (0 to 199), window sizes 500, 1000, 5000, 20000 and 100000, three quantiles
+- `sampled_summary.csv`, per shape, window size and quantile: mean, sd, 5th, 50th and 95th percentile, min and max of the error over the 200 seeds, and the fraction reading high
+- `sigma_sweep.csv`, a lognormal with the median held at the post's 3.4 s and sigma from 0.10 to 1.50 in steps of 0.05, exact path
+
+Rerunning reproduces the files: `hq.py` output diffs clean against `exact.csv`, and regenerating the n = 1000 windows matches all 3000 rows. `test_sweep.py` adds 3 tests on the summary and the sigma sweep, so 31 pass.
+
+**Window size, p99 error on the fitted shapes** (seconds, 200 windows each, from `sampled_summary.csv`):
+
+| shape | n | mean | 5th to 95th pct | min | windows reading at or below true |
+|---|---|---|---|---|---|
+| lognormal | 500 | +6.12 | +0.14 to +10.42 | -0.02 | 1 of 200 |
+| lognormal | 5000 | +6.53 | +4.29 to +8.09 | +2.44 | 0 |
+| lognormal | 100000 | +6.76 | +6.34 to +7.15 | +6.17 | 0 |
+| gamma | 500 | +4.95 | +0.09 to +10.40 | -0.01 | 2 of 200 |
+| gamma | 5000 | +5.69 | +3.14 to +7.66 | +1.73 | 0 |
+| gamma | 100000 | +5.72 | +5.21 to +6.27 | +4.94 | 0 |
+| shifted lognormal | 500 | +5.97 | +0.42 to +10.13 | +0.04 | 0 |
+| shifted lognormal | 5000 | +6.39 | +4.44 to +7.89 | +1.81 | 0 |
+| shifted lognormal | 100000 | +6.58 | +6.24 to +6.91 | +6.08 | 0 |
+
+The mean moves toward the exact path value as the window grows, and the spread shrinks roughly with the square root of n. p50 and p90 barely move with n (sd under 0.3 s even at 500). Against the refutation lines:
+
+- **p99 at or below true, line 1.** Never on the exact path. In sampled windows, 3 of 600 at n = 500 (by 0.01 to 0.02 s, so a tie in practice) and 0 of 2400 at n = 1000 and above. Point 1 said "every seed", so strictly it fails at n = 500, where about 5 delays sit above p99 and the window decides. Recorded here, not smoothed over.
+- **p99 reaching 27 s, line 2.** Not in any of the 3000 fitted windows. The highest reading was 25.38 s (shifted lognormal, n = 500); at n = 5000 it was 21.24 s.
+- **Point 1's 3 to 10 s range** holds for every window at n = 20000 and above, for all but 2 to 8 of 200 at n = 5000, and fails for a quarter to two fifths of windows at n = 500.
+
+**Sigma sweep, median held at 3.4 s** (exact path, from `sigma_sweep.csv`). The fitted lognormal has sigma 0.536.
+
+- p50 reads low for sigma up to 0.35 (-0.40 s at 0.10) and high from 0.40 up (+0.15 at 0.50, +0.57 at 1.50). So point 3's sign depends on spread, and the fit sits on the high side of the crossover.
+- Interpolated p99 first reaches 27 s at sigma 0.70, where the true p99 is already 17.3 s, not 12. So within this family a 27 s reading needs a true p99 well above the native 12 s.
+- p99 reads low from sigma 0.95 up, where the true p99 passes 30 s and the rank lands in +Inf, so the reading is capped at 30.
+- p99 error is not monotonic in sigma: it dips to +0.27 s at sigma 0.45, where the true p99 (9.69 s) sits just under the 10 s edge and the 5 to 10 bucket does the interpolating. Bucket edges, not spread, set the size there.
+
+Not done Thursday: the body plus tail mix arm from Monday's plan.
 
 ## Friday risks, planned now
 

@@ -1,0 +1,16 @@
+shape,fitted,path,seed,n,quantile,true,interp,err,fit_err
+lognormal,1,exact,,,0.5,3.1899,3.4735,0.2836,-0.2101
+lognormal,1,exact,,,0.9,6.3393,7.7349,1.3956,0.8393
+lognormal,1,exact,,,0.99,11.0969,17.8845,6.7876,-0.9031
+gamma,1,exact,,,0.5,3.1937,3.4564,0.2627,-0.2063
+gamma,1,exact,,,0.9,6.6034,7.9803,1.377,1.1034
+gamma,1,exact,,,0.99,10.6405,16.3497,5.7092,-1.3595
+shifted_lognormal,1,exact,,,0.5,3.4,3.3098,-0.0902,0.0
+shifted_lognormal,1,exact,,,0.9,5.5,6.4586,0.9586,0.0
+shifted_lognormal,1,exact,,,0.99,12.0,18.6016,6.6016,0.0
+top_of_5_10,0,exact,,,0.5,0.8667,0.8333,-0.0333,
+top_of_5_10,0,exact,,,0.9,9.619,9.0468,-0.5722,
+top_of_5_10,0,exact,,,0.99,10.2575,23.1817,12.9242,
+cluster_near_30,0,exact,,,0.5,3.0587,3.4094,0.3506,
+cluster_near_30,0,exact,,,0.9,6.2248,7.795,1.5702,
+cluster_near_30,0,exact,,,0.99,27.4697,24.7565,-2.7132,
