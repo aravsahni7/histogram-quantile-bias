@@ -4,7 +4,7 @@
 
 The post's first latency chart used a classic histogram with buckets at 1, 5, 10 and 30 seconds. It says a percentile that falls between two edges "is estimated as if delays were spread evenly across that range", and since "most delays sit near the bottom of their range, those estimates come out high": that chart read p99 near 27 to 30 s and p90 about 7.4 s, while a native histogram later put the median at about 3.4 s, p90 at about 5.5 s and p99 at about 12 s. The post gives no measure of how big that bias is or when it holds. This project puts a number on it: it fits delay distributions to the post's native numbers, buckets them the way a Prometheus classic histogram does, and compares the interpolated p50, p90 and p99 to the true ones. The question of when the error flips sign is ours, not the post's.
 
-Status: Thursday. Swept and raw output committed under `results/`. Not attacked yet (Friday), so nothing below is a finding.
+Status: Friday. Attacked, see "Friday's attacks" and "What was wrong first" at the end. The README gets rewritten around what survived on Saturday, so sections above Friday's still read as they did before it.
 
 ## Hypothesis
 
@@ -134,3 +134,38 @@ Not done Thursday: the body plus tail mix arm from Monday's plan.
 - **Fixture.** The coarse chart covers about two hours and the native one about four, and the system changed in between. Everything is fitted to the native numbers, and the README must say the coarse readings come from a different period, so a mismatch is not proof of anything about Cloudflare.
 - **Headline restated.** The checks above are the numbers that would have shown the hypothesis wrong. If a result cannot move any of them, it is not a result.
 - **No claim about Cloudflare's real distribution.** We only see three or four numbers from the post.
+
+## Friday's attacks
+
+`python3 friday.py` (a few seconds) writes four files to `results/`, and `test_friday.py` adds 14 tests, so 45 pass. A mutation check planted 9 bugs in a copy of `friday.py` and the tests caught all 9.
+
+**1. What the post's three native numbers allow, over every shape, not only smooth ones** (`friday_bounds.csv`). True p90 at 5.5 s and true p99 at 12 s pin F(10) between 0.90 and 0.99 and F(30) at 0.99 or more, and the 1/5/10/30 reading of p99 depends on nothing else. So the interpolated p99 can be anything from 10 s to 30 s, or up to 28 s if no delay passes 30 s. A 27 s reading with nothing above 30 s needs F(10) = 0.933, which means **5.7% of all delays between 10 and 12 s**. The three smooth fits put 0.7% to 1.0% there, 6 to 8 times less, which is why they read 16 to 19 s. This is arithmetic on the post's numbers, not a measurement, and it needs no sampling.
+
+**2. A pile of delays just above 10 s** (`friday_bump.csv`). Ours, not the post's: a lognormal body plus a share of delays spread evenly over 10 s to a top edge, with the body and the share solved so the mix has the native p50, p90 and p99 exactly. Exact path, seconds:
+
+| pile over | share of all delays | interp p50 | interp p90 | interp p99 |
+|---|---|---|---|---|
+| 10 to 12.25 s | 9.0% | 3.27 | 8.25 | 27.78 |
+| 10 to 12.5 s | 5.0% | 3.33 | 7.23 | 26.01 |
+| 10 to 13 s | 3.0% | 3.34 | 6.98 | 23.41 |
+| 10 to 15 s | 1.6% | 3.35 | 6.86 | 18.56 |
+| 10 to 20 s | 1.2% | 3.35 | 6.83 | 15.23 |
+| 10 to 30 s | 1.1% | 3.35 | 6.82 | 13.65 |
+| post's coarse chart, after the change | | about 3.3 | about 7.4 | near 27 |
+
+The 10 to 12.5 s row has the post's native numbers and reads within about 0.2 s of the coarse p50 and p90 and about 1 s of the coarse p99. So bucketing alone can produce the post's whole coarse chart, if a few percent of delays sit just above 10 s. That is exactly the post's own wording ("most delays sit near the bottom of their range") applied to the 10 to 30 bucket.
+
+**3. Is the native reference itself biased** (`friday_native.csv`). The fitted shapes read through native histogram buckets with growth factor 2^(1/8), which is what a bucket factor of 1.1 gives: p99 reads at most 0.054 s high, linear or exponential interpolation inside the bucket. With factor 2 (schema 0) it reads 1.9 to 3.7 s high. The post does not say which schema it used, so "native = true" costs about 0.05 s if it is the fine one.
+
+**4. Do the n = 500 ties come from how "true" is defined** (`friday_tiebreak.csv`). No. The 3 windows where p99 read at or below true read low under linear (type 7) sample quantiles too, by 0.001 to 0.016 s. All three are windows whose own p99 sits just under 10 s (9.91 to 9.95), so the rank lands in the 5 to 10 bucket. Thursday's count stands.
+
+## What was wrong first
+
+- **Hypothesis claim 2 does not survive as written.** Monday said bucketing alone cannot turn a true 12 s p99 into 27 s "for any smooth shape", so most of the gap comes from something else. Attack 1 shows the post's numbers allow anything from 10 to 30 s, and attack 2 builds a shape with all three native numbers that reproduces the coarse p50, p90 and p99. The 16 to 19 s result holds only for single hump shapes. Whether Cloudflare's delays have a pile just above 10 s, or the coarse chart's period simply differed, the post's numbers cannot tell apart: **confounded**, and it stays confounded without the raw buckets. A hint, not a result: the coarse p99 stays near 27 s even before the change, while the median halves, which a separate population of slow delays would do. The post's per plan rebuild interval is one candidate for such a pile; that is a guess and goes in no claim.
+- **Point 3 was wrong on sign** for the lognormal and gamma fits (Wednesday, kept above), and the sigma sweep showed the sign depends on spread.
+- **Point 1's "every seed" fails at n = 500**, 3 of 600 windows (Thursday). Attack 4 confirms it is real, not a definition of "true".
+- **Friday's first pile arm was wrong.** It spread the pile over 10 to 12 s only. With nothing of the body above 12 s, the mix cannot have its p99 at 12, and the bisection quietly returned its upper limit, a mix with p99 at 11.8 s, which then looked like a 28 s reading from the native numbers. Caught by printing the mix's own quantiles. Fixed by letting the pile run past 12 s and solving its share; a test now checks that a pile ending at 12 s has no solution and that every row has all three native numbers.
+- **A Friday test was wrong, not the code.** Linear interpolation is exact on a uniform only when its ends sit on bucket edges; the first version used 1 to 9 s, and 9 is not a schema 3 edge.
+
+What survives for Saturday: for smooth single hump shapes fitted to the native numbers, the 1/5/10/30 p99 reads high by 5.7 to 6.8 s (16.3 to 18.6 s), and a 27 s reading needs at least 5.7% of all delays between 10 and 12 s, 6 to 8 times what those shapes have. Both are about the shape, so the README has to lead with the condition, not the 16 to 19 s.
+
