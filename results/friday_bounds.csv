@@ -1,0 +1,9 @@
+item,value
+"p99 reading, lowest possible",10.0
+"p99 reading, highest with nothing above 30 s",28.0
+"p99 reading, highest at all (capped at 30)",30.0
+"F(10) needed for a 27 s reading, nothing above 30 s",0.9333
+"share of delays in (10, 12] needed for 27 s",0.0567
+"share of delays in (10, 12], lognormal fit",0.0098
+"share of delays in (10, 12], gamma fit",0.0103
+"share of delays in (10, 12], shifted_lognormal fit",0.0071

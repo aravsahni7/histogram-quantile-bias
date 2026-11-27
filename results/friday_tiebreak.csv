@@ -1,0 +1,4 @@
+shape,seed,n,interp,true_nearest_rank,err_nearest_rank,true_type7,err_type7
+lognormal,134,500,9.9383,9.9541,-0.0158,9.9542,-0.0159
+gamma,95,500,9.902,9.9133,-0.0113,9.9137,-0.0118
+gamma,134,500,9.9519,9.9533,-0.0014,9.9534,-0.0014
