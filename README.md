@@ -59,7 +59,7 @@ All output lands in `results/`, and rerunning reproduces the committed files. Th
 
 ## What was wrong first
 
-The hypothesis, written Monday before any code and kept as written (trimmed here; the full text is in commit 6408170):
+The hypothesis, written Monday before any code and kept as written (trimmed here; the full text is in commit 3562cb0):
 
 > I believe the post is right about p90 and p99 but that its explanation does not cover the size of the gap it shows. [...] p50 falls in the 1 to 5 bucket, which for a median of 3.4 s likely holds the mode of the distribution [...] so I expect p50 to read low or near true, not high. I also believe bucketing alone cannot turn a true p99 of 12 s into a reading of 27 s for any smooth shape fitted to the native numbers, so most of the post's coarse vs native p99 gap comes from something else, most likely the different time window and the system changing in between.
 >
